@@ -1,0 +1,8 @@
+{
+  "name": "Git",
+  "category": "tools",
+  "summary": "Keep repositories on your device, share branches with apps, and sign commits through Vault.",
+  "links": {
+    "source": "https://github.com/gofractally/git"
+  }
+}

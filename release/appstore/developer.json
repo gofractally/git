@@ -1,0 +1,25 @@
+{
+  "format": 1,
+  "documentation": "README.md",
+  "repository": {
+    "url": "https://github.com/gofractally/git"
+  },
+  "releases": [
+    {
+      "version": "bafybeichcik4hc2o5dcldlx4aysrjfjvoanfqkdjxevkbaafj7affv4szy",
+      "label": "Previous release"
+    },
+    {
+      "version": "bafybeidjv5re4ebvxrgsnxp4xdbzaliky5zidzcew6xhhbsyvh7axjnzb4",
+      "label": "2026-12-26T06:14:59.000Z"
+    },
+    {
+      "version": "bafybeidg76qc6mtemkm65ak2nlhaqqpp2dt7pxzsfhhs45y2gxcg52sc4q",
+      "label": "2026-12-26T05:41:43.000Z"
+    },
+    {
+      "version": "bafybeidicqrsfzppvlhb7dszscrkbi63fkekmrez6qiffmeve4ma7h6b7q",
+      "label": "2026-12-26T04:58:04.000Z"
+    }
+  ]
+}
