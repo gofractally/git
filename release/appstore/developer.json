@@ -1,0 +1,23 @@
+{
+  "format": 1,
+  "documentation": "README.md",
+  "repository": {
+    "url": "https://github.com/gofractally/psibase",
+    "commit": "54900ea2489503c2c7ab5879d84981d5b52ec90e",
+    "path": "packages/user/Git"
+  },
+  "releases": [
+    {
+      "version": "bafybeidjv5re4ebvxrgsnxp4xdbzaliky5zidzcew6xhhbsyvh7axjnzb4",
+      "label": "Previous release"
+    },
+    {
+      "version": "bafybeidg76qc6mtemkm65ak2nlhaqqpp2dt7pxzsfhhs45y2gxcg52sc4q",
+      "label": "2026-12-26T05:41:43.000Z"
+    },
+    {
+      "version": "bafybeidicqrsfzppvlhb7dszscrkbi63fkekmrez6qiffmeve4ma7h6b7q",
+      "label": "2026-12-26T04:58:04.000Z"
+    }
+  ]
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Git",
+  "entry": "ui/app.js",
+  "selfHost": {
+    "format": 1,
+    "app": "git"
+  }
+}
