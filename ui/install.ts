@@ -2,7 +2,7 @@
 // This page is deliberately outside the offline worker's scope.
 const folder = "/__offline__/";
 export async function installOffline() {
-  const version = document.querySelector(
+  const version = document.querySelector<HTMLMetaElement>(
     'meta[name="git-offline-version"]',
   )?.content;
   if (
@@ -11,7 +11,7 @@ export async function installOffline() {
     !navigator.serviceWorker ||
     !location.hostname.startsWith("git.") ||
     location.pathname.startsWith(folder) ||
-    !/^[a-f0-9]{64}$/.test(version)
+    !version || !/^[a-f0-9]{64}$/.test(version)
   )
     return false;
 
@@ -24,13 +24,14 @@ export async function installOffline() {
       scope,
       updateViaCache: "none",
     });
-    const worker =
+    const candidate =
       registration.installing || registration.waiting || registration.active;
-    if (registration.scope !== scope || worker?.scriptURL !== url) return false;
-    const ok = await new Promise((resolve) => {
+    if (registration.scope !== scope || candidate?.scriptURL !== url) return false;
+    const worker = candidate;
+    const ok = await new Promise<boolean>((resolve) => {
       const { port1, port2 } = new MessageChannel();
       const timer = setTimeout(() => finish(false), 20000);
-      function finish(complete) {
+      function finish(complete: boolean) {
         clearTimeout(timer);
         worker.removeEventListener("statechange", check);
         port1.close();

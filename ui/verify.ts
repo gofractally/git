@@ -1,14 +1,17 @@
+import type { Bytes } from "./git.mjs";
+export interface Signature { status: string; key?: string; fingerprint?: string }
+
 // Verify the standard SSHSIG envelope using the browser's P-256 implementation.
 // A valid signature proves possession, not the identity in a commit's email.
 import { base64, unbase64 } from "./git-exchange.mjs";
-const ascii = (s) => new TextEncoder().encode(s);
+const ascii = (s: string) => new TextEncoder().encode(s);
 const text = new TextDecoder("utf-8", { fatal: true });
 const invalid = () => {
   throw Error("Malformed Git SSH signature.");
 };
-function reader(bytes) {
+function reader(bytes: Bytes) {
   let at = 0;
-  const take = (n) => {
+  const take = (n: number) => {
     if (at + n > bytes.length) invalid();
     const part = bytes.slice(at, at + n);
     at += n;
@@ -26,13 +29,13 @@ function reader(bytes) {
     },
   };
 }
-function field(bytes) {
+function field(bytes: Bytes) {
   const out = new Uint8Array(4 + bytes.length);
   new DataView(out.buffer).setUint32(0, bytes.length);
   out.set(bytes, 4);
   return out;
 }
-function coordinate(bytes) {
+function coordinate(bytes: Bytes) {
   if (
     !bytes.length ||
     bytes.length > 33 ||
@@ -45,7 +48,7 @@ function coordinate(bytes) {
   out.set(bytes, 32 - bytes.length);
   return out;
 }
-export async function verifyCommit(bytes) {
+export async function verifyCommit(bytes: Bytes): Promise<Signature> {
   const end = bytes.findIndex((v, i) => v === 10 && bytes[i + 1] === 10);
   if (end < 0) invalid();
   const header = text.decode(bytes.subarray(0, end));

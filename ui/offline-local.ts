@@ -1,13 +1,15 @@
+import type { Repository, Snapshot } from "./git.mjs";
+import type { Operation, Request, Result } from "./git-exchange.mjs";
 // An explicit offline copy belongs to this browser profile. It confers no
 // permission in the broker. Home's cached account label is not authentication.
 import { openGitStore, sameRepo, storeError, writeRepo } from "./git-store.mjs";
 import { importGit, pointBranch, isAncestor, switchBranch } from "./git.mjs";
 
 const database = "psibase.git.offline.v1";
-let opened;
+let opened: Promise<IDBDatabase> | null = null;
 function connection() {
   if (!opened)
-    opened = new Promise((resolve, reject) => {
+    opened = new Promise<IDBDatabase>((resolve, reject) => {
       const req = indexedDB.open(database, 1);
       req.onupgradeneeded = () => {
         req.result.createObjectStore("names");
@@ -28,13 +30,20 @@ function connection() {
     });
   return opened;
 }
-async function catalog(name) {
+function catalog(): Promise<string[]>;
+function catalog(name: string): Promise<IDBValidKey>;
+async function catalog(name?: string): Promise<IDBValidKey | string[]> {
   const db = await connection();
   return new Promise((resolve, reject) => {
     const tx = db.transaction("names", name ? "readwrite" : "readonly");
     const table = tx.objectStore("names");
     const request = name ? table.add(true, name) : table.getAllKeys();
-    tx.oncomplete = () => resolve(request.result);
+    tx.oncomplete = () => {
+      const result = request.result;
+      if (!name && (!Array.isArray(result) || result.some(key => typeof key !== "string")))
+        return reject(Error("Invalid repository catalog."));
+      resolve(result);
+    };
     tx.onabort = () =>
       reject(
         tx.error?.name === "ConstraintError"
@@ -43,19 +52,23 @@ async function catalog(name) {
       );
   });
 }
-const valid = (s) =>
+const valid = (s: string) =>
   /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,95}$/.test(s) &&
   !s.includes("..") &&
   !s.endsWith(".") &&
   !s.endsWith(".lock");
-export async function deviceCall({ op, name }) {
+export function deviceCall<K extends Operation>(request: Request<K>): Promise<Result<K>>;
+export async function deviceCall(request: Request): Promise<unknown> {
+  const { op } = request;
   if (op === "list") return catalog();
   if (op === "create") {
+    const {name} = request;
     if (!valid(name))
       throw Error("Use letters, numbers, periods, underscores or hyphens.");
     return catalog(name);
   }
   if (op !== "refs") throw Error("Connect to Home to use this action.");
+  const {name} = request;
   if (!(await catalog()).includes(name))
     throw Error("Choose a saved repository.");
   const snapshot = await openGitStore(await connection()).read(name);
@@ -65,7 +78,9 @@ export async function deviceCall({ op, name }) {
     for (const obj of snapshot.objects.values()) bytes += obj.bytes.length;
   return { name, write: true, grants: {}, refs, bytes, snapshot };
 }
-export async function saveDevice(name, repo, previous) {
+export function saveDevice(name: string, repo: Repository, previous: Snapshot): Promise<Repository>;
+export function saveDevice(name: string, repo: null, previous: Snapshot): Promise<null>;
+export async function saveDevice(name: string, repo: Repository | null, previous: Snapshot): Promise<Repository | null> {
   const db = await connection();
   const next = repo ? { ...repo, writeID: crypto.randomUUID() } : null;
   return new Promise((resolve, reject) => {
@@ -103,7 +118,7 @@ export async function saveDevice(name, repo, previous) {
 }
 // Only the active branch is copied. Other local branches and any offline
 // work are retained. The store checks the exact generation before moving a ref.
-export async function keepBranch(name, incoming) {
+export async function keepBranch(name: string, incoming: Repository) {
   if (name.split("/").length > 2 || !name.split("/").every(valid))
     throw Error("Invalid repository name.");
   if (!(await catalog()).includes(name)) await catalog(name);

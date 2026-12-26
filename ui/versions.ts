@@ -1,3 +1,5 @@
+import type { Repository, Tree, Sign } from "./git.mjs";
+import type { Call, Operation, Request, Result } from "./git-exchange.mjs";
 // Save one reviewed change on the selected branch. The picker supplies
 // additions and replacements only. Restoring is an explicit whole-tree action.
 import { checkoutGit, commit, gitPath, normalizeRepo } from "./git.mjs";
@@ -19,11 +21,11 @@ const sensitiveText =
 const secretError =
   "Possible credentials found. Remove private keys, tokens and secret files before saving.";
 
-function selectedFiles(input) {
+function selectedFiles(input?: Tree) {
   if (!(input instanceof Map) || !input.size)
     throw Error("Choose one or more files to save.");
   if (input.size > 500) throw Error(sizeError);
-  const files = new Map();
+  const files: Tree = new Map();
   let total = 0;
   for (const [path, bytes] of input) {
     if (typeof path !== "string" || path.length > 512)
@@ -45,7 +47,7 @@ function selectedFiles(input) {
 
 // Match the shared engine's remote checkout limits, including existing files
 // and Git-only paths such as .github that aren't in the editor's project.
-function checkTree(files) {
+function checkTree(files: Tree) {
   const entries = new Set();
   let total = 0,
     visible = 0;
@@ -70,6 +72,18 @@ function checkTree(files) {
   }
 }
 
+interface SaveVersion {
+  call: Call;
+  name: string;
+  repo: Repository | null;
+  author: string;
+  message: string;
+  files?: Tree;
+  restore?: string;
+  sign?: Sign;
+  persist?: (next: Repository) => Promise<Repository>;
+}
+
 export async function saveVersion({
   call,
   name,
@@ -80,7 +94,7 @@ export async function saveVersion({
   restore,
   sign,
   persist,
-}) {
+}: SaveVersion) {
   const base = normalizeRepo(repo);
   const branch = base?.branch ?? "main";
   const expected = base?.head ?? null;
@@ -97,9 +111,10 @@ export async function saveVersion({
     throw Error(secretError);
   // Freeze the picker bytes before the first await, including during Vault review.
   const changes = restoring ? [] : selectedFiles(files);
-  const transport = async (request) => {
-    const result = await call(request);
+  function transport<K extends Operation>(request: Request<K>): Promise<Result<K>>;
+  async function transport(request: Request): Promise<unknown> {
     if (request.op === "refs") {
+      const result = await call(request);
       if (!result?.write)
         throw Error("Ask for write access to this repository in Git.");
       const current = Object.hasOwn(result.refs, branch)
@@ -107,18 +122,19 @@ export async function saveVersion({
         : null;
       if (current !== expected || (!base && Object.keys(result.refs).length))
         throw Error(stale);
+      return result;
     }
-    return result;
-  };
+    return call(request);
+  }
   // Check once before signing, then again in pushGit after the signature.
   // Its final advance includes this exact expected head for atomic comparison.
   await transport({ op: "refs", name });
-  const tree = base
-    ? await checkoutGit(base, restore ?? expected)
+  const tree: {files: Tree; modes: Map<string, string>} = base
+    ? await checkoutGit(base, restore ?? base.head)
     : { files: new Map(), modes: new Map() };
   for (const [path, bytes] of changes) tree.files.set(path, bytes);
   checkTree(tree.files);
-  if (restoring && base.commits.get(restore).tree === base.tree)
+  if (restoring && base && base.commits.get(restore)?.tree === base.tree)
     throw Error("This branch already has the selected version.");
   const next = await commit(tree.files, base, message, author, undefined, {
     full: true,

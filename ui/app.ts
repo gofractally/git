@@ -1,17 +1,54 @@
-import { installOffline } from "./install.mjs";
-import { deviceCall, saveDevice, keepBranch } from "./offline-local.mjs";
-import { saveVersion } from "./versions.mjs";
+import type { Methods } from "@psibase/git";
+import type { Repository, Revision, Tree, Bytes } from "./git.mjs";
+import type { Call, Policy, Refs, Access } from "./git-exchange.mjs";
+import type { GitCatalog } from "./live-query.mjs";
+import type { Signature } from "./verify.js";
+import { installOffline } from "./install.js";
+import { deviceCall, saveDevice, keepBranch } from "./offline-local.js";
+import { saveVersion } from "./versions.js";
 import { switchBranch } from "./git.mjs";
 import { checkoutGit, createBranch, bundle } from "./git.mjs";
 import { fetchGit, pushGit } from "./git-exchange.mjs";
 import { unifiedDiff } from "./git-diff.mjs";
-import { verifyCommit } from "./verify.mjs";
+import { verifyCommit } from "./verify.js";
 
-const $ = (id) => document.getElementById(id),
-  offline = !!document.querySelector('meta[name="git-offline"]'),
+type Fields = {
+  input: "name" | "files" | "app" | "creator" | "principal" | "answer";
+  textarea: "note" | "key";
+  select: "branch" | "access";
+  form: "new" | "save-form" | "create-grant" | "grant" | "account-lookup";
+  dialog: "review" | "drawer";
+  button: "account" | "local" | "save" | "share" | "pin" | "export" | "forget" | "fork" |
+          "register" | "cancel" | "approve" | "copy" | "refresh" | "apps" | "keys" | "close" |
+          "restore" | "branch-here";
+};
+type Controls = {[Tag in keyof Fields as Fields[Tag]]: HTMLElementTagNameMap[Tag]};
+function $<K extends keyof Controls>(id: K): Controls[K];
+function $(id: string): HTMLElement;
+function $(id: string) {
+  const el = document.getElementById(id);
+  if (!el) throw Error("Missing Git control " + id);
+  return el;
+}
+
+interface Session { user: string; id: number }
+interface Subscription {
+  key: string;
+  branch?: string;
+  stop?: () => void;
+  policy?: string;
+}
+interface KeyRecord { account: string; key: string; registered: number; revoked?: number | null }
+function required<T>(value: T | undefined | null): T {
+  if (value == null) throw Error("Select a repository or sign in again.");
+  return value;
+}
+const messageOf = (error: unknown) => error instanceof Error ? error.message : "Git request failed.";
+
+const offline = !!document.querySelector('meta[name="git-offline"]'),
   plugin = offline
     ? null
-    : (await import("/common/common-lib.js")).clientPlugin();
+    : (await import("/common/common-lib.js")).clientPlugin<Methods>();
 // Prepared once by the SDK from the plugin's published schema. Offline
 // copies have no Home stream and never request the account query.
 const query = plugin?.live ? (await import("./live-query.mjs")).query : null;
@@ -20,62 +57,68 @@ const react = await Promise.all([
   import("./react-dom-client.mjs"),
 ]).catch(() => null); // Older standalone assemblies use the device list.
 const h = react?.[0].createElement;
-const sidebar = react?.[1].createRoot(document.getElementById("repos"));
-let local = offline, projects = [], stream, deferred;
-
-let session,
-  epoch = 0,
-  name,
-  info,
-  repo,
-  signature,
-  selectedOid,
-  shownKey;
-const node = (tag, text = "", cls = "") => {
+const sidebar = react?.[1].createRoot($("repos"));
+let local = offline;
+let projects: string[] = [];
+let stream: Subscription | null = null;
+let deferred: {current: Subscription; data: GitCatalog} | null = null;
+let session: Session | null = null;
+let epoch = 0;
+let name = "";
+let info: Refs | null = null;
+let repo: Repository | null = null;
+let signature: Signature | null = null;
+let selectedOid = "";
+let shownKey = "";
+const node = <K extends keyof HTMLElementTagNameMap>(tag: K, text = "", cls = "") => {
   const el = document.createElement(tag);
   el.className = cls;
   el.textContent = text;
   return el;
 };
-function notice(s, error = false) {
+function notice(s: string, error = false) {
   const el = $($("drawer").open ? "notice" : "status");
   el.textContent = s;
   el.classList.toggle("error", error);
 }
-function run(fn) {
-  return async (e) => {
+interface Interaction {preventDefault(): void; currentTarget: EventTarget | null}
+function run(fn: () => unknown) {
+  return async (e?: Interaction) => {
     e?.preventDefault();
     const current = session;
     const el = e?.currentTarget;
     if (el instanceof HTMLButtonElement) el.disabled = true;
     try {
       notice("");
-      await fn(e);
+      await fn();
     } catch (err) {
       if (current === session)
-        notice(err.message || "Git request failed.", true);
+        notice(messageOf(err), true);
     } finally {
       if (el instanceof HTMLButtonElement) el.disabled = false;
     }
   };
 }
-function tied(expected) {
-  return async (method, args = {}) => {
-    if (!expected || session !== expected) throw Error("Your session changed.");
-    const result = await plugin.callAs(expected.user, method, args);
+function tied(expected: Session | null) {
+  return async <K extends keyof Methods & string>(
+    method: K,
+    ...args: keyof Methods[K]["args"] extends never ? [args?: Methods[K]["args"]] : [args: Methods[K]["args"]]
+  ): Promise<Methods[K]["result"]> => {
+    if (!plugin || !expected || session !== expected) throw Error("Your session changed.");
+    const result = await plugin.callAs(expected.user, method, ...args);
     if (expected !== session) throw Error("Your session changed.");
     return result;
   };
 }
-function api() {
+function api(): Call {
   return local ? deviceCall : accountCall();
 }
-function accountCall() {
+function accountCall(): Call {
   const call = tied(session);
   return async (request) =>
     JSON.parse(await call("repository", { request: JSON.stringify(request) }));
 }
-function dialog(id, title) {
+function dialog(id: string, title: string) {
   for (const which of [
     "identity",
     "sharing",
@@ -89,7 +132,9 @@ function dialog(id, title) {
   $("drawer").showModal();
 }
 $("close").onclick = () => $("drawer").close();
-function review(message, enterName = false) {
+function review(message: string): Promise<boolean>;
+function review(message: string, enterName: true): Promise<string | false>;
+function review(message: string, enterName = false): Promise<string | boolean> {
   const at = epoch;
   const dialog = $("review"),
     field = $("answer");
@@ -117,7 +162,8 @@ function reset() {
   $("review").close();
   ++epoch;
   session = null;
-  name = repo = signature = info = null;
+  name = "";
+  repo = signature = info = null;
   shownKey = "";
   $("drawer").close();
   $("key").value = "";
@@ -143,13 +189,15 @@ function reset() {
   $("repo").hidden = true;
   $("empty").hidden = false;
 }
-function groups(list) {
-  return [
+function groups(list: string[]) {
+  const rows: [string, string[]][] = [
     ["My projects", list.filter((key) => !key.includes("/"))],
     ["Created by apps", list.filter((key) => key.includes("/"))],
-  ].filter(([, keys]) => keys.length);
+  ];
+  return rows.filter(([, keys]) => keys.length);
 }
-function Repositories({ list, selected, active }) {
+function Repositories({list, selected, active}: {list: string[]; selected: string; active: Session | null}) {
+  if (!h) return null;
   return groups(list).flatMap(([title, keys]) => [
     h("small", { key: ":" + title }, title),
     ...keys.sort().map((key) => h("button", {
@@ -160,9 +208,9 @@ function Repositories({ list, selected, active }) {
     }, key)),
   ]);
 }
-function showRepositories(list) {
+function showRepositories(list: string[]) {
   projects = list;
-  if (sidebar) {
+  if (sidebar && h) {
     sidebar.render(h(Repositories, { list, selected: name, active: session }));
     return;
   }
@@ -182,10 +230,12 @@ function unwatch() {
   stream = deferred = null;
   old?.stop?.();
 }
-function follow(key = "", branch) {
+function follow(key = "", branch?: string) {
+  if (!plugin || !query) throw Error("Git live query is unavailable.");
   unwatch();
-  const current = (stream = { key, branch });
-  const failed = (message) => {
+  const current: Subscription = { key, branch };
+  stream = current;
+  const failed = (message?: string) => {
     if (current !== stream) return;
     unwatch();
     notice(message || "Git updates ended. Open My account to reconnect.", true);
@@ -199,7 +249,7 @@ function follow(key = "", branch) {
         if (!data || errors?.length) throw Error(errors?.[0]?.message || "Git data unavailable.");
         reconcile(current, data);
       } catch (error) {
-        failed(error.message);
+        failed(messageOf(error));
       }
     },
     failed,
@@ -207,7 +257,7 @@ function follow(key = "", branch) {
   if (stream === current) current.stop = stop;
   else stop();
 }
-function reconcile(current, data) {
+function reconcile(current: Subscription, data: GitCatalog) {
   const list = data.repositories;
   const policy = JSON.stringify([list, data.creators, data.requests]);
   if (current.policy !== policy) {
@@ -258,7 +308,7 @@ function resume() {
 }
 $("drawer").addEventListener("close", resume);
 $("review").addEventListener("close", resume);
-async function refresh(wanted) {
+async function refresh(wanted?: string) {
   if (!local && query) return wanted ? select(wanted) : follow();
   const version = ++epoch;
   const call = api();
@@ -267,10 +317,10 @@ async function refresh(wanted) {
   showRepositories(list);
   if (!local) await permissions(list, version);
   if (version !== epoch) return;
-  if (list.length) await select(list.includes(wanted) ? wanted : list[0]);
+  if (list.length) await select(wanted && list.includes(wanted) ? wanted : list[0]);
   else notice("No repositories yet.");
 }
-async function select(key, branch) {
+async function select(key: string, branch?: string) {
   const version = ++epoch;
   repo = info = null;
   name = key;
@@ -290,12 +340,13 @@ async function select(key, branch) {
   return display(current, branch, version);
 }
 function showSize() {
+  if (!info) return;
   $("size").textContent =
     (info.bytes / 1024).toLocaleString(undefined, {
       maximumFractionDigits: 1,
     }) + " KiB";
 }
-async function display(current, branch, version) {
+async function display(current: Refs, branch: string | undefined, version: number) {
   repo = null;
   info = current;
   $("empty").hidden = true;
@@ -305,7 +356,7 @@ async function display(current, branch, version) {
   $("history").replaceChildren();
   $("fork").disabled = $("export").disabled = $("pin").disabled = $("save").disabled = true;
   $("share").disabled = false;
-  const branches = Object.keys(info.refs);
+  const branches = Object.keys(required(info).refs);
   $("branch").replaceChildren(...branches.map((b) => new Option(b, b)));
   $("intro").hidden = !!branches.length;
   $("branch").disabled = !branches.length;
@@ -314,14 +365,14 @@ async function display(current, branch, version) {
     notice("Ready for your first version.");
     return;
   }
-  $("branch").value = branches.includes(branch)
+  $("branch").value = branch && branches.includes(branch)
     ? branch
     : branches.includes("main")
       ? "main"
       : branches[0];
   notice("Checking Git objects…");
   const loaded = local
-    ? switchBranch(info.snapshot, $("branch").value)
+    ? switchBranch(required(required(info).snapshot), $("branch").value)
     : await fetchGit(api(), name, $("branch").value);
   if (version !== epoch) return;
   repo = loaded;
@@ -354,8 +405,8 @@ async function display(current, branch, version) {
     }),
   );
 }
-async function details(h) {
-  const current = repo;
+async function details(h: Revision) {
+  const current = required(repo);
   selectedOid = h.oid;
   signature = null;
   $("restore").hidden = h.oid === current.head;
@@ -365,8 +416,8 @@ async function details(h) {
   $("changes").replaceChildren();
   $("verification-result").textContent = "";
   $("account-lookup").hidden = true;
-  const result = await verifyCommit(current.objects.get(h.oid).bytes).catch(
-    (err) => ({ status: err.message }),
+  const result: Signature = await verifyCommit(required(current.objects.get(h.oid)).bytes).catch(
+    (err: unknown) => ({ status: messageOf(err) }),
   );
   if (current !== repo || selectedOid !== h.oid) return;
   signature = result;
@@ -375,11 +426,11 @@ async function details(h) {
     .join(" · ");
   if (result.key && !local) {
     $("account-lookup").hidden = false;
-    $("principal").value = session.user;
+    $("principal").value = required(session).user;
   }
   const before = h.parents.length
     ? (await checkoutGit(current, h.parents[0])).files
-    : new Map();
+    : new Map<string, Bytes>();
   const after = (await checkoutGit(current, h.oid)).files;
   if (current !== repo || selectedOid !== h.oid) return;
   for (const file of new Set([...before.keys(), ...after.keys()])) {
@@ -393,7 +444,7 @@ async function details(h) {
       if (!row.open || row.childElementCount > 1) return;
       let patch;
       try {
-        const read = (v) => {
+        const read = (v?: Bytes) => {
           if (!v) return;
           if (v.length > 100000 || v.includes(0)) throw Error();
           return new TextDecoder("utf-8", { fatal: true }).decode(v);
@@ -414,24 +465,24 @@ $("new").onsubmit = run(async () => {
   await refresh(name);
 });
 $("branch").onchange = run(() => select(name, $("branch").value));
-async function fork(oid) {
+async function fork(oid: string) {
   const branch = await review("New branch name", true);
   if (!branch) return;
-  if (Object.hasOwn(info.refs, branch))
+  if (Object.hasOwn(required(info).refs, branch))
     throw Error("This branch already exists.");
-  const next = createBranch(repo, branch, oid);
-  if (local) await saveDevice(name, next, info.snapshot);
+  const next = createBranch(required(repo), branch, oid);
+  if (local) await saveDevice(name, next, required(info).snapshot);
   else await pushGit(api(), name, next);
   $("drawer").close();
   await select(name, branch);
 }
-$("fork").onclick = run(() => fork(repo.head));
+$("fork").onclick = run(() => fork(required(repo).head));
 $("branch-here").onclick = run(() => fork(selectedOid));
 $("export").onclick = run(async () => {
-  const current = repo,
+  const current = required(repo),
     call = api();
   let all = current;
-  for (const b of local ? [] : Object.keys(info.refs)) {
+  for (const b of local ? [] : Object.keys(required(info).refs)) {
     if (b === current.branch) continue;
     const branch = await fetchGit(call, name, b);
     const { importGit, pointBranch } = await import("./git.mjs");
@@ -447,7 +498,7 @@ $("export").onclick = run(async () => {
 });
 function grants() {
   $("grants").replaceChildren(
-    ...Object.entries(info.grants).map(([app, access]) => {
+    ...Object.entries(required(info).grants).map(([app, access]) => {
       const row = node("div", "", "entry line heading"),
         b = node("button", "Revoke");
       b.onclick = run(() => update(app, "none"));
@@ -456,7 +507,7 @@ function grants() {
     }),
   );
 }
-async function update(app, access) {
+async function update(app: string, access: Access | "none") {
   const updated = await api()({ op: "grant", name, app, access });
   if (name !== updated.name) return;
   if (!query) {
@@ -471,13 +522,13 @@ $("share").onclick = run(() => {
   grants();
 });
 $("grant").onsubmit = run(() =>
-  update($("app").value.trim(), $("access").value),
+  update($("app").value.trim(), $("access").value === "write" ? "write" : "read"),
 );
-const keys = async (account) =>
+const keys = async (account: string): Promise<KeyRecord[]> =>
   JSON.parse(await tied(session)("registered_keys", { account }));
 $("account-lookup").onsubmit = run(async () => {
   const account = $("principal").value.trim(),
-    sig = signature;
+    sig = required(signature);
   const match = (await keys(account)).find(
     (r) => r.account === account && r.key === sig.key,
   );
@@ -492,7 +543,7 @@ $("account-lookup").onsubmit = run(async () => {
           match.registered;
 });
 async function directory() {
-  const entries = await keys(session.user);
+  const entries = await keys(required(session).user);
   $("register").disabled = entries.some((e) => e.key === shownKey);
   $("directory").replaceChildren(
     ...entries.map((entry) => {
@@ -516,7 +567,7 @@ async function directory() {
   );
   if (!entries.length) $("directory").textContent = "No registered keys.";
 }
-async function publish(key, revoke) {
+async function publish(key: string, revoke: boolean) {
   if (
     !key ||
     !(await review(
@@ -544,11 +595,12 @@ $("copy").onclick = run(async () => {
   await navigator.clipboard.writeText(shownKey);
   notice("Public key copied.");
 });
-function view(device) {
+function view(device: boolean) {
   unwatch();
   local = offline || device;
   ++epoch;
-  repo = info = name = signature = null;
+  name = "";
+  repo = info = signature = null;
   $("drawer").close();
   $("refresh").hidden = !local && !!query;
   showRepositories([]);
@@ -576,18 +628,18 @@ $("save").onclick = run(() => {
   dialog("save-form", "Save a version in " + name);
 });
 let saving = false;
-async function record(restore) {
+async function record(restore?: string) {
   if (saving) return;
   const version = epoch,
-    previous = info.snapshot;
+    previous = required(info).snapshot;
   const call = api(),
     key = name,
     base = repo,
     device = local;
   const author = device
     ? "Offline user <local@device.invalid>"
-    : session.user + " <" + session.user + "@psibase.invalid>";
-  let files, message;
+    : required(session).user + " <" + required(session).user + "@psibase.invalid>";
+  let files: Tree | undefined, message: string;
   saving = true;
   try {
     if (restore) {
@@ -599,7 +651,7 @@ async function record(restore) {
         return;
       message = "Restore " + restore.slice(0, 9);
     } else {
-      const picked = Array.from($("files").files);
+      const picked = Array.from($("files").files ?? []);
       if (
         picked.length > 500 ||
         picked.some((f) => f.size > 8 * 1024 * 1024) ||
@@ -650,11 +702,11 @@ $("forget").onclick = run(async () => {
   )
     return;
   const current = epoch;
-  await saveDevice(name, null, info.snapshot);
+  await saveDevice(name, null, required(info).snapshot);
   if (current === epoch) await view(true);
 });
 $("pin").onclick = run(async () => {
-  const current = repo,
+  const current = required(repo),
     key = name,
     version = epoch;
   if (!local) {
@@ -682,7 +734,7 @@ $("pin").onclick = run(async () => {
           " · " +
           current.branch +
           " and all its earlier versions to @" +
-          session.user +
+          required(session).user +
           " on this device? Apps with access to that repository will see the history.",
       ))
     )
@@ -699,7 +751,7 @@ $("pin").onclick = run(async () => {
       notice("Copied " + current.branch + " to My account.");
   }
 });
-function creators(policy) {
+function creators(policy: Pick<Policy, "creators">) {
   $("creators").replaceChildren(
     ...policy.creators.map((app) => {
       const row = node("div", "", "entry line heading"),
@@ -710,7 +762,7 @@ function creators(policy) {
     }),
   );
 }
-async function allow(app, enabled) {
+async function allow(app: string, enabled: boolean) {
   const call = accountCall();
   const policy = await call({ op: "allowCreate", app, allow: enabled });
   if (!query) {
@@ -728,13 +780,13 @@ $("apps").onclick = run(async () => {
   if (!query) creators(await accountCall()({ op: "permissions" }));
 });
 $("create-grant").onsubmit = run(() => allow($("creator").value.trim(), true));
-async function permissions(list, version) {
+async function permissions(list: string[], version: number) {
   const call = accountCall();
   const policy = await call({ op: "permissions" });
   if (local || version !== epoch) return;
   renderRequests(list, policy);
 }
-function renderRequests(list, policy) {
+function renderRequests(list: string[], policy: Policy) {
   const call = accountCall();
   const box = $("requests");
   const selections = new Map(Array.from(box.querySelectorAll("select"), (s) => [s.dataset.request, s.value]));
@@ -780,7 +832,7 @@ function renderRequests(list, policy) {
         if (!target || key === target) picker.add(new Option(key, key));
       if (target) entry.append(node("p", "Requested repository · " + target));
       const key = (picker.dataset.request = JSON.stringify([app, access, target]));
-      if (selections.get(key)) picker.value = selections.get(key);
+      picker.value = selections.get(key) || "";
       grant.disabled = !picker.value;
       picker.onchange = () => (grant.disabled = !picker.value);
       actions.append(picker);
@@ -803,12 +855,12 @@ function renderRequests(list, policy) {
 if (offline) {
   $("who").textContent = "Offline";
   // Home does not give a disconnected frame forms, modals, wallet or broker.
-  for (const id of ["new", "save-form"]) {
+  for (const id of ["new", "save-form"] as const) {
     const form = $(id),
-      button = form.querySelector("button");
+      button = required(form.querySelector("button"));
     button.type = "button";
     button.onclick = () => {
-      if (form.reportValidity()) form.onsubmit();
+      if (form.reportValidity()) form.dispatchEvent(new Event("submit", {cancelable:true}));
     };
   }
   if (parent !== window && location.hostname.startsWith("git.")) {
@@ -817,7 +869,7 @@ if (offline) {
     parent.postMessage({ type: "psibase-offline-open" }, home.origin);
   }
   run(() => view(true))();
-} else {
+} else if (plugin) {
   plugin.onSession(reset);
   plugin.onState((state) => {
     if (state.status === "starting") return reset();
