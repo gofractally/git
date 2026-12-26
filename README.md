@@ -2,6 +2,12 @@
 
 The Git app manages repositories for one account, on one network, on one device. The browser and terminal load the same client plugin. Each has its own storage. Use a bundle or a Git remote to move work between devices. The only on-chain state is a public signing-key directory.
 
+## Run this checkout’s tests
+
+In a version of PsiDE with the **Tests** view, choose **Open from GitHub** and enter **gofractally/git**. On Mac, choose **Clone with Git**. From the editor, open **Tests**, select this checkout under **Workspace** and choose **Run all**. Choose **Discover** to run an individual suite or case. PsiDE reads [the test manifest](tests/pside.json) and the tests from this checkout. No example bundle or deployment is required.
+
+The 18 browser cases cover local Git logic with isolated fixtures. They do not sign a real commit or access a live repository.
+
 ## In the installed Home app
 
 Open Git once while connected. Under **My account** you see both **My projects** and **Created by apps**. Create a repository and choose **Save version** to add or replace files by name. Open a version to compare changes. **Restore this version** creates a new commit so the later work is still in the history.
