@@ -6,8 +6,12 @@
   },
   "releases": [
     {
-      "version": "bafybeichcik4hc2o5dcldlx4aysrjfjvoanfqkdjxevkbaafj7affv4szy",
+      "version": "bafybeihbfpyfyai47ozz4tk4id7ysw53qe77xuaasdj5mz5rvf7dkoxsje",
       "label": "Previous release"
+    },
+    {
+      "version": "bafybeichcik4hc2o5dcldlx4aysrjfjvoanfqkdjxevkbaafj7affv4szy",
+      "label": "Earlier release"
     },
     {
       "version": "bafybeidjv5re4ebvxrgsnxp4xdbzaliky5zidzcew6xhhbsyvh7axjnzb4",
