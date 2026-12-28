@@ -1,0 +1,22 @@
+account = "git"
+
+[service]
+
+[query]
+source = "query-service"
+
+[plugin]
+
+[pages]
+entry = "ui/app.ts"
+
+[pages.policy]
+script-src = "'self' 'wasm-unsafe-eval'"
+style-src = "'self'"
+frame-src = "'self' supervisor.{{root}} vault.{{root}}"
+form-action = "'none'"
+worker-src = "'self'"
+
+[dependencies]
+"vault" = "Review and sign a Git commit or tag with a dedicated account key."
+"home" = "Bind local repositories and grants to your signed-in account."

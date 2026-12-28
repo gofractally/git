@@ -4,7 +4,7 @@ The Git app manages repositories for one account, on one network, on one device.
 
 ## Run this checkout’s tests
 
-In a version of PsiDE with the **Tests** view, choose **Open from GitHub** and enter **gofractally/git**. On Mac, choose **Clone with Git**. From the editor, open **Tests**, select this checkout under **Workspace** and choose **Run all**. Choose **Discover** to run an individual suite or case. PsiDE reads [the test manifest](tests/pside.json) and the tests from this checkout. No example bundle or deployment is required.
+Open the `gofractally/git` checkout in PsiDE and choose **Tests** → **Run all**. From the same folder, run `psidk test .` or list cases with `psidk test . --list`. Both runners use [tests/suite.json](tests/suite.json) and the sources in this checkout. No deployment is required.
 
 The 18 browser cases cover local Git logic with isolated fixtures. They do not sign a real commit or access a live repository.
 
@@ -26,7 +26,7 @@ The account view uses Supervisor's persistent tables in IndexedDB, scoped to thi
 2. On [GitHub's new key page](https://github.com/settings/ssh/new), enter a title, select **Signing Key**, paste the public key and click **Add SSH key**. Confirm your identity if GitHub asks. Use an email associated with that account, including its GitHub no-reply address if preferred.
 3. Create a repository in Git. Choose **App access**, enter `pside`, select **Write** and grant access. This includes older versions of deleted files.
 4. In PsiDE, open **Git → This browser → Account repositories & signing**. Refresh, select the repository and enable **Sign with Vault**. Enter an author such as `Alex <alex@example.org>`, add a message and commit. Check the exact Git object in Vault. Declining cancels the commit.
-5. **Save branch to Git** copies only that branch's reachable history. **Fetch branch** writes a tracking branch. **Open as project** creates a separate workspace from a branch containing `pside.json`. Git's own history view verifies P-256 SSH signatures locally and can check a key against an expected account on the network.
+5. **Save branch to Git** copies only that branch's reachable history. **Fetch branch** writes a tracking branch. **Open as project** creates a separate workspace from a branch containing `app.toml`. Git's own history view verifies P-256 SSH signatures locally and can check a key against an expected account on the network.
 
 GitHub account association, repository push permission and the chain's signing-key directory are independent. The [GitHub connector](https://github.com/gofractally/github) uses a separate credential. If the GitHub REST API cannot preserve exact commit bytes, export a bundle and push through ordinary Git. Do not re-create a signed commit to work around an ID mismatch.
 

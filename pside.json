@@ -1,9 +1,0 @@
-{
-  "name": "Git",
-  "entry": "ui/app.ts",
-  "selfHost": {
-    "format": 1,
-    "app": "git"
-  },
-  "typescript": "strict"
-}
