@@ -12,5 +12,4 @@ psio.workspace = true
 psibase.workspace = true
 psibase_service.workspace = true
 serde.workspace = true
-serde_json.workspace = true
 psibase-user-workspace-hack.workspace = true
