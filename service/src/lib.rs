@@ -113,7 +113,10 @@ pub mod service {
     }
 
     fn block() -> u32 {
-        services::transact::Wrapper::call().currentBlock().blockNum
+        // Only the block number is needed. Do not unpack the producer list.
+        let act = services::transact::Wrapper::pack_from(get_service()).currentBlock();
+        let bytes = call_or_abort(act.sender, act.service, act.method, &act.rawData, 0);
+        psio::PsszView::<BlockHeader>::trusted(&bytes).blockNum().get()
     }
 
     /// Endorse a public Git signing key for the sender. Rotation requires a fresh key.
