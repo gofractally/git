@@ -1,0 +1,8 @@
+{
+  "source": "abc3d6501b37c66456b5cb1a78c1c6c84efddbc7",
+  "packages": {
+    "deps/git": "bafybeiad7ihnbrcdhcgrn5gmduwannragqswj5cjmzmerhgnorht5itkhe",
+    "libraries/git-client-api": "bafybeibymptrosgd52v7pivktw5zmxylfnvrls2os234ow6xkskqzmcasq"
+  },
+  "contracts": {}
+}
