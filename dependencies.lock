@@ -1,0 +1,30 @@
+{
+  "format": 1,
+  "interfaces": {
+    "transact": {
+      "sha256": "6bd0db7c03f7c0dd5220d5905b573d00117c7cc2eb6150e7a5b6fcef6e67e387",
+      "methods": [
+        "currentBlock"
+      ]
+    }
+  },
+  "libraries": {},
+  "packages": {
+    "deps/git": {
+      "publisher": "git",
+      "handle": "bafybeiad7ihnbrcdhcgrn5gmduwannragqswj5cjmzmerhgnorht5itkhe",
+      "revision": "d920ef02fc5e7f12dc139dfc2c0028598e42b031",
+      "locations": [
+        "https://github.com/gofractally/git/tree/d920ef02fc5e7f12dc139dfc2c0028598e42b031/deps/git"
+      ]
+    },
+    "deps/transact": {
+      "publisher": "transact",
+      "handle": "bafybeigk5pry5jyakhb4twj2hnz35dflgsmreoeqrk5xk23bpcaxcy4qoe",
+      "revision": "cd70bc1b53f18698d7d786fffcf5058c7f6a9f29",
+      "locations": [
+        "https://github.com/gofractally/psinet/tree/cd70bc1b53f18698d7d786fffcf5058c7f6a9f29/deps/transact"
+      ]
+    }
+  }
+}
