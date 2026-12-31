@@ -4,7 +4,9 @@
 pub mod live;
 mod store;
 use git_client_api::{api, api_dispatch, ApiHandler, SERVICE};
-use psibase_client_plugin::{self as pcp, command::Progress, envelope, host, kind, Error, Result};
+use psibase_client_plugin::{
+    self as pcp, command::Progress, envelope, host, kind, method, Error, Result,
+};
 use serde_json::{json, Value};
 use store::{Catalog, Object, Pending, Permissions, Repository};
 
@@ -113,7 +115,11 @@ impl ApiHandler for Git {
         }
         let mut tx = host::transaction();
         tx.add(
-            if revoke { "revokeKey" } else { "registerKey" },
+            if revoke {
+                method!("revokeKey")
+            } else {
+                method!("registerKey")
+            },
             psio::to_pssz(&(expected,)),
         );
         tx.submit().await?;
@@ -187,7 +193,7 @@ impl ApiHandler for Git {
 }
 
 pcp::export! {
-    contract: 2,
+    contract: 4,
     interfaces:[api::Tag],
     tables:[Catalog,Repository,Object,Pending,Permissions],
     dispatch:|m:pcp::Incoming| async move { api_dispatch(&Git,&m.method,&m.body).await },
