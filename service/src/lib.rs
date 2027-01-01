@@ -124,7 +124,7 @@ pub mod service {
     fn registerKey(key: String) {
         let account = get_sender();
         let key = public_key(&key);
-        let index = sha256(key.as_bytes());
+        let index = sha256(key.as_bytes()).0;
         let table = KeyTable::new();
         if table.get_index_pk().get(&(account, index)).is_some() {
             abort_message("This Git key was already registered or revoked");
@@ -143,7 +143,7 @@ pub mod service {
     /// Permanently revoke a key for the sender while retaining its original record.
     #[action]
     fn revokeKey(key: String) {
-        let uid = (get_sender(), sha256(public_key(&key).as_bytes()));
+        let uid = (get_sender(), sha256(public_key(&key).as_bytes()).0);
         let table = KeyTable::new();
         let mut record = table
             .get_index_pk()
@@ -161,7 +161,7 @@ pub mod service {
     fn getKey(account: AccountNumber, key: String) -> Option<KeyRecord> {
         KeyTable::read()
             .get_index_pk()
-            .get(&(account, sha256(public_key(&key).as_bytes())))
+            .get(&(account, sha256(public_key(&key).as_bytes()).0))
             .map(Into::into)
     }
 
