@@ -193,7 +193,7 @@ impl ApiHandler for Git {
 }
 
 pcp::export! {
-    contract: 4,
+    contract: 6,
     interfaces:[api::Tag],
     tables:[Catalog,Repository,Object,Pending,Permissions],
     dispatch:|m:pcp::Incoming| async move { api_dispatch(&Git,&m.method,&m.body).await },
