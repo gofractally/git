@@ -46,12 +46,28 @@ fn owner() -> Result<()> {
     }
     Ok(())
 }
+// The host's three calls for the user's Git signing key. The base's plugin
+// library does not declare them, so this plugin declares what it asks. A
+// host without a call answers "no such method".
+mod asked {
+    psibase_client_plugin::interface! {
+        pub trait Api = "host" {
+            fn git_public_key(account: String) -> String;
+            fn git_sign_commit(account: String, repository: String, expected: String, payload: Vec<u8>) -> String;
+            fn git_sign_tag(account: String, repository: String, expected: String, payload: Vec<u8>) -> String;
+        }
+    }
+}
+fn asked_host() -> psibase_client_plugin::Remote {
+    psibase_client_plugin::Remote::new(envelope::HOST)
+}
+
 async fn key() -> Result<String> {
     let app = caller()?;
     if app != SERVICE && store::list(&app).await?.is_empty() {
         return Err(denied());
     }
-    host::git_public_key(identity()?).await
+    asked::api::Proxy(asked_host()).git_public_key(identity()?).await
 }
 fn lines(text: String) -> Progress {
     Progress::done(vec![text])
@@ -74,7 +90,7 @@ impl ApiHandler for Git {
         payload: Vec<u8>,
     ) -> Result<String> {
         store::authorize(&caller()?, &repository, true).await?;
-        host::git_sign_commit(identity()?, repository, expected, payload).await
+        asked::api::Proxy(asked_host().timeout(0)).git_sign_commit(identity()?, repository, expected, payload).await
     }
     async fn sign_tag(
         &self,
@@ -83,7 +99,7 @@ impl ApiHandler for Git {
         payload: Vec<u8>,
     ) -> Result<String> {
         store::authorize(&caller()?, &repository, true).await?;
-        host::git_sign_tag(identity()?, repository, expected, payload).await
+        asked::api::Proxy(asked_host().timeout(0)).git_sign_tag(identity()?, repository, expected, payload).await
     }
     async fn registered_keys(&self, account: String) -> Result<String> {
         caller()?;
